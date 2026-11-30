@@ -1,0 +1,18 @@
+spring:
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+
+logging:
+  level:
+    root: INFO
+    com.collega.paymentgateway: DEBUG
+    org.hibernate.SQL: DEBUG
+    feign: DEBUG
+
+app:
+  corebank:
+    url: http://localhost:8080
+  biller:
+    url: http://localhost:8080

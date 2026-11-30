@@ -1,0 +1,14 @@
+package com.collega.paymentgateway.exception;
+
+public enum ErrorCode {
+    VALIDATION_ERROR,
+    INVALID_REQUEST,
+    UNAUTHORIZED,
+    PAYMENT_NOT_FOUND,
+    DUPLICATE_ORDER_ID,
+    COREBANK_UNAVAILABLE,
+    COREBANK_REJECTED,
+    BILLER_UNAVAILABLE,
+    BILLER_REJECTED,
+    INTERNAL_ERROR
+}

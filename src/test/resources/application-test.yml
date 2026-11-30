@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/payment_gateway_test}
+    username: ${TEST_DB_USER:pgw}
+    password: ${TEST_DB_PASSWORD:pgw}
+  jpa:
+    hibernate:
+      ddl-auto: none
+  flyway:
+    enabled: true
+    clean-disabled: false
+
+app:
+  corebank:
+    url: http://localhost:9091
+  biller:
+    url: http://localhost:9092
+  security:
+    jwt:
+      private-key-location: classpath:keys/test-jwt-private.pem
+      public-key-location: classpath:keys/test-jwt-public.pem
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      corebank:
+        minimum-number-of-calls: 100
+      biller:
+        minimum-number-of-calls: 100
