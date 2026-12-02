@@ -1,0 +1,855 @@
+{
+  "info": {
+    "_postman_id": "a7c3f1e2-5b8d-4a19-9c2e-paymentgateway01",
+    "name": "Payment Gateway — Full Test Suite",
+    "description": "## Payment Gateway Service\n\nKumpulan request untuk menguji seluruh skenario pada `TESTCASE.md` (21 kasus).\n\n### Cara pakai\n\n1. Jalankan aplikasi dengan profil **local**:\n   ```\n   ./mvnw spring-boot:run -Dspring-boot.run.profiles=local\n   ```\n   Profil ini wajib — tanpa itu simulator Core Banking & Biller tidak aktif dan semua pembayaran akan `FAILED`.\n\n2. Import file ini ke Postman, lalu **Run Collection** (runner).\n\n3. Urutan penting: folder `01 Auth` harus jalan lebih dulu karena request berikutnya memakai `{{token}}`.\n\n### Variabel yang diisi otomatis\n\n| Variabel | Diisi oleh |\n|---|---|\n| `token` | request **Auth → Get token** |\n| `successOrderId` | pre-request **Payments → Create success** |\n| `transactionId` | test **Payments → Create success** |\n\nBase URL default `http://localhost:8080`. Ubah di tab Variables bila port berbeda.\n\n### Catatan\n\n- Setiap request punya **test script** yang memeriksa status code dan isi body.\n- Request berurutan: jalankan sebagai collection, bukan satu per satu, agar `{{successOrderId}}` dan `{{transactionId}}` sudah terisi.\n- Simulator (`/api/corebank`, `/api/biller`) tidak butuh token, tapi hanya ada di profil `local`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "token", "value": "" },
+    { "key": "successOrderId", "value": "" },
+    { "key": "transactionId", "value": "" },
+    { "key": "demoAccount", "value": "1234567890" },
+    { "key": "emptyAccount", "value": "0001234567" }
+  ],
+  "item": [
+    {
+      "name": "01 — Auth",
+      "description": "Mengambil JWT. Wajib dijalankan pertama.",
+      "item": [
+        {
+          "name": "TC-01 Get token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('ada accessToken', () => {",
+                  "    pm.expect(body.accessToken).to.be.a('string');",
+                  "    pm.expect(body.accessToken.length).to.be.greaterThan(100);",
+                  "});",
+                  "",
+                  "pm.test('tokenType Bearer', () => pm.expect(body.tokenType).to.eql('Bearer'));",
+                  "",
+                  "pm.test('expiresIn angka positif', () => {",
+                  "    pm.expect(body.expiresIn).to.be.a('number');",
+                  "    pm.expect(body.expiresIn).to.be.greaterThan(0);",
+                  "});",
+                  "",
+                  "pm.test('token berformat JWT (3 bagian)', () => {",
+                  "    pm.expect(body.accessToken.split('.')).to.have.lengthOf(3);",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('token', body.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"demo\",\n  \"account\": \"{{demoAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/token",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "token"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-01b Token tanpa username → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('code VALIDATION_ERROR', () => {",
+                  "    pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/token",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "token"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 — Payments (create)",
+      "description": "Membuat transaksi: jalur sukses dan semua jalur gagal.",
+      "item": [
+        {
+          "name": "TC-04 Create success",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('successOrderId')) {",
+                  "    pm.collectionVariables.set('successOrderId', 'PM-OK-' + Date.now());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status SUCCESS', () => pm.expect(body.status).to.eql('SUCCESS'));",
+                  "pm.test('orderId sesuai', () => pm.expect(body.orderId).to.eql(pm.collectionVariables.get('successOrderId')));",
+                  "pm.test('ada transactionId', () => pm.expect(body.transactionId).to.be.a('string'));",
+                  "pm.test('corebankReference diawali CB', () => pm.expect(body.corebankReference).to.match(/^CB/));",
+                  "pm.test('billerReference diawali BILLER', () => pm.expect(body.billerReference).to.match(/^BILLER/));",
+                  "pm.test('message tidak ada', () => pm.expect(body).to.not.have.property('message'));",
+                  "",
+                  "pm.collectionVariables.set('transactionId', body.transactionId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{successOrderId}}\",\n  \"channel\": \"MOBILE_BANKING\",\n  \"amount\": 250000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VIRTUAL_ACCOUNT\",\n  \"account\": \"{{demoAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-05 Insufficient balance",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('balanceOrderId', 'PM-BAL-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200 (kegagalan bisnis, bukan HTTP error)', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status FAILED', () => pm.expect(body.status).to.eql('FAILED'));",
+                  "pm.test('message Insufficient balance', () => pm.expect(body.message).to.eql('Insufficient balance'));",
+                  "pm.test('corebankReference kosong (debit ditolak)', () => pm.expect(body).to.not.have.property('corebankReference'));",
+                  "pm.test('billerReference kosong (biller tidak dipanggil)', () => pm.expect(body).to.not.have.property('billerReference'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{balanceOrderId}}\",\n  \"channel\": \"ATM\",\n  \"amount\": 250000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VIRTUAL_ACCOUNT\",\n  \"account\": \"{{emptyAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-06 Biller rejects (reference bank tetap ada)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('billerFailOrderId', 'PM-FAIL-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status FAILED', () => pm.expect(body.status).to.eql('FAILED'));",
+                  "pm.test('message Biller payment failed', () => pm.expect(body.message).to.eql('Biller payment failed'));",
+                  "",
+                  "pm.test('corebankReference TETAP tersimpan (debit sudah terjadi)', () => {",
+                  "    pm.expect(body.corebankReference).to.match(/^CB/);",
+                  "});",
+                  "",
+                  "pm.test('billerReference kosong', () => pm.expect(body).to.not.have.property('billerReference'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{billerFailOrderId}}\",\n  \"channel\": \"INTERNET_BANKING\",\n  \"amount\": 250000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VA\",\n  \"account\": \"{{demoAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-10 Duplicate orderId (idempoten)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('dijalankan setelah Create success', () => {",
+                  "    pm.expect(pm.collectionVariables.get('successOrderId'), 'successOrderId kosong — jalankan TC-04 dulu').to.be.a('string').and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('transactionId SAMA dengan sebelumnya (tidak membuat baris baru)', () => {",
+                  "    pm.expect(body.transactionId).to.eql(pm.collectionVariables.get('transactionId'));",
+                  "});",
+                  "",
+                  "pm.test('orderId sama', () => pm.expect(body.orderId).to.eql(pm.collectionVariables.get('successOrderId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{successOrderId}}\",\n  \"channel\": \"MOBILE_BANKING\",\n  \"amount\": 250000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VIRTUAL_ACCOUNT\",\n  \"account\": \"{{demoAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-11 Account & currency dari default (tanpa account)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('defaultOrderId', 'PM-DEF-' + Date.now());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('SUCCESS karena account diambil dari klaim JWT', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql('SUCCESS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{defaultOrderId}}\",\n  \"channel\": \"ATM\",\n  \"amount\": 5000,\n  \"paymentMethod\": \"VA\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-07 Validation — field wajib kosong",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('code VALIDATION_ERROR', () => pm.expect(body.code).to.eql('VALIDATION_ERROR'));",
+                  "pm.test('menyebut orderId', () => pm.expect(body.message).to.contain('orderId'));",
+                  "pm.test('menyebut amount', () => pm.expect(body.message).to.contain('amount'));",
+                  "pm.test('menyebut paymentMethod', () => pm.expect(body.message).to.contain('paymentMethod'));",
+                  "pm.test('ada path & timestamp', () => {",
+                  "    pm.expect(body.path).to.eql('/api/payments');",
+                  "    pm.expect(body.timestamp).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"\",\n  \"channel\": null,\n  \"amount\": 0,\n  \"paymentMethod\": \"\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-08 Channel tidak dikenal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('code VALIDATION_ERROR', () => pm.expect(body.code).to.eql('VALIDATION_ERROR'));",
+                  "pm.test('menyebut field channel', () => pm.expect(body.message).to.contain('channel'));",
+                  "pm.test('menyebut nilai yang ditolak', () => pm.expect(body.message).to.contain('TELLER'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"PM-BAD-CHANNEL\",\n  \"channel\": \"TELLER\",\n  \"amount\": 1000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VA\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-09 JSON rusak",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('message Malformed request body', () => pm.expect(body.message).to.eql('Malformed request body'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{invalid json",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 — Payments (read)",
+      "description": "Mengambil transaksi berdasarkan id.",
+      "item": [
+        {
+          "name": "TC-13 Get by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('dijalankan setelah Create success', () => {",
+                  "    pm.expect(pm.collectionVariables.get('transactionId'), 'transactionId kosong — jalankan TC-04 dulu').to.be.a('string').and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('transactionId sesuai', () => pm.expect(body.transactionId).to.eql(pm.collectionVariables.get('transactionId')));",
+                  "pm.test('orderId sesuai', () => pm.expect(body.orderId).to.eql(pm.collectionVariables.get('successOrderId')));",
+                  "pm.test('status SUCCESS', () => pm.expect(body.status).to.eql('SUCCESS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/{{transactionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "{{transactionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-14 Get id tidak ada → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('code PAYMENT_NOT_FOUND', () => pm.expect(body.code).to.eql('PAYMENT_NOT_FOUND'));",
+                  "pm.test('status di body 404', () => pm.expect(body.status).to.eql(404));",
+                  "pm.test('path diisi', () => pm.expect(body.path).to.contain('/api/payments/'));",
+                  "pm.test('timestamp diisi', () => pm.expect(body.timestamp).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/11111111-2222-3333-4444-555555555555",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "11111111-2222-3333-4444-555555555555"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-16 Get id bukan UUID → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('code INVALID_REQUEST', () => pm.expect(body.code).to.eql('INVALID_REQUEST'));",
+                  "pm.test('menyebut parameter id', () => pm.expect(body.message).to.contain('id'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/bukan-uuid",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "bukan-uuid"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 — Security",
+      "description": "Memastikan endpoint terlindungi. Request di folder ini sengaja tidak memakai token yang sah.",
+      "item": [
+        {
+          "name": "TC-02 Create tanpa token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"PM-NO-TOKEN\",\n  \"channel\": \"ATM\",\n  \"amount\": 1000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VA\",\n  \"account\": \"{{demoAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-03 Create token rusak → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "bukan-jwt", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"PM-BAD-TOKEN\",\n  \"channel\": \"ATM\",\n  \"amount\": 1000,\n  \"currency\": \"IDR\",\n  \"paymentMethod\": \"VA\",\n  \"account\": \"{{demoAccount}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-15 Get tanpa token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/{{transactionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "{{transactionId}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 — Public endpoints",
+      "description": "Health dan dokumentasi API harus bisa diakses tanpa token.",
+      "item": [
+        {
+          "name": "TC-17a Actuator health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('status UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "health"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-17b OpenAPI docs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('info.title terisi', () => pm.expect(body.info.title).to.be.a('string').and.not.empty);",
+                  "pm.test('skema bearerAuth terdaftar', () => {",
+                  "    pm.expect(body.components.securitySchemes).to.have.property('bearerAuth');",
+                  "});",
+                  "pm.test('path /api/payments terdaftar', () => pm.expect(body.paths).to.have.property('/api/payments'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v3/api-docs",
+              "host": ["{{baseUrl}}"],
+              "path": ["v3", "api-docs"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 — Simulators",
+      "description": "Hanya tersedia saat aplikasi berjalan dengan profil `local`. Tidak butuh token.",
+      "item": [
+        {
+          "name": "TC-19 Core banking debit sukses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status SUCCESS', () => pm.expect(body.status).to.eql('SUCCESS'));",
+                  "pm.test('ada corebankReference', () => pm.expect(body.corebankReference).to.match(/^CB/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account\": \"{{demoAccount}}\",\n  \"amount\": 1000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/corebank/debit",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "corebank", "debit"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-19b Core banking saldo kurang",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('status INSUFFICIENT_BALANCE', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql('INSUFFICIENT_BALANCE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account\": \"{{emptyAccount}}\",\n  \"amount\": 1000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/corebank/debit",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "corebank", "debit"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-20 Biller pay sukses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status SUCCESS', () => pm.expect(body.status).to.eql('SUCCESS'));",
+                  "pm.test('ada billerReference', () => pm.expect(body.billerReference).to.match(/^BILLER/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"PM-SIM-OK\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"VA\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/biller/pay",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "biller", "pay"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-20b Biller pay gagal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('status BILLER_FAILED', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql('BILLER_FAILED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"PM-SIM-FAIL\",\n  \"amount\": 1000,\n  \"paymentMethod\": \"VA\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/biller/pay",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "biller", "pay"]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
