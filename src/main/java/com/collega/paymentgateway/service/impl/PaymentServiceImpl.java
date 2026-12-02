@@ -4,6 +4,7 @@ import com.collega.paymentgateway.dto.CreatePaymentRequest;
 import com.collega.paymentgateway.dto.PaymentResponse;
 import com.collega.paymentgateway.entity.Transaction;
 import com.collega.paymentgateway.entity.TransactionStatus;
+import com.collega.paymentgateway.event.PaymentEventPublisher;
 import com.collega.paymentgateway.exception.BusinessException;
 import com.collega.paymentgateway.exception.ErrorCode;
 import com.collega.paymentgateway.exception.IntegrationException;
@@ -39,15 +40,18 @@ public class PaymentServiceImpl implements PaymentService {
     private final TransactionWriter transactionWriter;
     private final PaymentIntegrationGateway integrationGateway;
     private final TransactionMapper transactionMapper;
+    private final PaymentEventPublisher eventPublisher;
 
     public PaymentServiceImpl(TransactionRepository transactionRepository,
                               TransactionWriter transactionWriter,
                               PaymentIntegrationGateway integrationGateway,
-                              TransactionMapper transactionMapper) {
+                              TransactionMapper transactionMapper,
+                              PaymentEventPublisher eventPublisher) {
         this.transactionRepository = transactionRepository;
         this.transactionWriter = transactionWriter;
         this.integrationGateway = integrationGateway;
         this.transactionMapper = transactionMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -167,6 +171,9 @@ public class PaymentServiceImpl implements PaymentService {
                 transaction.getId(), status, corebankReference, billerReference);
         log.info("Transaction {} for orderId {} finalised with status {}", updated.getId(),
                 updated.getOrderId(), updated.getStatus());
+
+        eventPublisher.publish(updated);
+
         return transactionMapper.toResponse(updated, message);
     }
 }

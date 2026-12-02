@@ -11,6 +11,8 @@ spring:
     clean-disabled: false
 
 app:
+  kafka:
+    enabled: false
   corebank:
     url: http://localhost:9091
   biller:

@@ -12,6 +12,8 @@ logging:
     feign: DEBUG
 
 app:
+  kafka:
+    enabled: ${KAFKA_ENABLED:false}
   corebank:
     url: http://localhost:8080
   biller:
